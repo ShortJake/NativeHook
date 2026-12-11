@@ -5,8 +5,14 @@ constexpr auto RGL_AGENT_obj_id = 0x18;
 constexpr auto RGL_AGENT_agent_movement_and_dynamics_system = 0x20;
 constexpr auto RGL_AGENT_agent_combat_system = 0x28;
 constexpr auto RGL_AGENT_agent_driven_properties = 0x2c8;
-constexpr auto RGL_AGENT_event_control_flags = 0x498;
-constexpr auto RGL_AGENT_movement_control_flags = 0x49c;
+constexpr auto RGL_AGENT_event_control_flags = 0x49c;
+constexpr auto RGL_AGENT_movement_control_flags = 0x4a0;
+constexpr auto RGL_AGENT_movement_input_x = 0x4a4;
+constexpr auto RGL_AGENT_movement_input_y = 0x4a8;
+constexpr auto RGL_AGENT_rider_agent_index = 0x558;
+constexpr auto RGL_AGENT_mount_agent_index = 0x55c;
+constexpr auto RGL_AGENT_agent_type = 0x560;
+constexpr auto RGL_AGENT_controller_flag = 0x91c;
 #if EDITOR
 constexpr auto RGL_AGENT_rotation_frame = 0x510 + 0x10;
 constexpr auto RGL_AGENT_agent_anim_system = 0x580 + 0x10;

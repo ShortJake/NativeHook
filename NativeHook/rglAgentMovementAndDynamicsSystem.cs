@@ -204,13 +204,72 @@ namespace NativeHook
             *(float*)(movementSystemPointer + local_frame_rot_about_y) = rotation;
         }
         /// <summary>
-        /// Gets the agent rotation about x axis in radians.
+        /// Gets the agent rotation about y axis in radians.
         /// </summary>
         public unsafe static float GetRotationAboutY(this Agent agent)
         {
             UIntPtr agentPointer = agent.GetPointer();
             ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
             return *(float*)(movementSystemPointer + local_frame_rot_about_y);
+        }
+        public unsafe static float GetLockMovementTimer(this Agent agent)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            return *(float*)(movementSystemPointer + lock_movement_timer);
+        }
+        public unsafe static void SetLockMovementTimer(this Agent agent, float timer)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            *(float*)(movementSystemPointer + lock_movement_timer) = timer;
+        }
+        public unsafe static Vec3 GetFrameDisplacement(this Agent agent)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            return *(Vec3*)(movementSystemPointer + frame_displacement);
+        }
+        public unsafe static void SetFrameDisplacement(this Agent agent, Vec3 displacement)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            *(Vec3*)(movementSystemPointer + frame_displacement) = displacement;
+        }
+        public unsafe static Vec3 GetNextPosition(this Agent agent)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            return *(Vec3*)(movementSystemPointer + next_position);
+        }
+        public unsafe static void SetNextPosition(this Agent agent, Vec3 pos)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            *(Vec3*)(movementSystemPointer + next_position) = pos;
+        }
+        public unsafe static float GetCollisionPushFactor(this Agent agent)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            return *(float*)(movementSystemPointer + collision_push_factor);
+        }
+        public unsafe static void SetCollisionPushFactor(this Agent agent, float pushFactor)
+        {
+            UIntPtr agentPointer = agent.GetPointer();
+            ulong movementSystemPointer = *(ulong*)(agentPointer + rglAgent.agent_movement_and_dynamics_system).ToPointer();
+            *(float*)(movementSystemPointer + collision_push_factor) = pushFactor;
+        }
+        public static bool GetNoGravity(this Agent agent)
+        {
+            return (agent.GetOnLandState() & AgentOnLandFlags.NoGravity) != 0;
+        }
+        public static void SetNoGravity(this Agent agent, bool noGravity)
+        {
+            var flags = agent.GetOnLandState();
+            if (noGravity) flags |= AgentOnLandFlags.NoGravity;
+            else flags &= ~AgentOnLandFlags.NoGravity;
+            agent.SetOnLandState(flags);
         }
         #endregion
         #region Offsets
@@ -316,21 +375,33 @@ namespace NativeHook
         /// float;
         /// </summary>
         internal const int ignore_on_land_timer = 0x154;
+        /// <summary>
+        /// Vec3; dt * velocity + root motion displacement
+        /// </summary>
+        internal const int frame_displacement = 0x168;
+        /// <summary>
+        /// Vec3; position + frame_displacement
+        /// </summary>
+        internal const int next_position = 0x178;
+        /// <summary>
+        /// float; computed collision push/mass factor
+        /// </summary>
+        internal const int collision_push_factor = 0x188;
 #endif
 
         #endregion
     }
 
-    /// <summary>
-    /// Likely outdated since war sails introduced swimming
-    /// </summary>
     [Flags]
     public enum AgentOnLandFlags : byte
     {
         NotOnLand = 0,
         OnLand = 1,
+        Water = 2,
         IgnoreTerrainCollision = 2,
+        Swimming = 3,
         Falling = 4,
+        NoGravity = 8,
     }
 
     [Flags]

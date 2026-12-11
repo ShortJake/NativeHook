@@ -37,9 +37,10 @@ bool ReturnFalse() {
 void CreateAllHooks()
 {
     vector<BYTE> buffer = GetMemoryBuffer((LPVOID)NativeDLLAddress, NativeDLLSize);
-    AiTickHook::Create(Config, NativeDLLAddress, &buffer, ManagedCallbacks.OnPostAiTick);
-    AgentTickHook::Create(Config, NativeDLLAddress, &buffer, ManagedCallbacks.OnPostAgentTick);
+    AiTickHook::Create(Config, NativeDLLAddress, &buffer, ManagedCallbacks.OnPostAiTick, ManagedCallbacks.OnPreAiTick, ManagedCallbacks.OnAiChangedIntent);
+    AgentTickHook::Create(Config, NativeDLLAddress, &buffer, ManagedCallbacks.OnPostAgentTick, ManagedCallbacks.OnPreAgentTick);
     UpdateMovDynSysHook::Create(Config, NativeDLLAddress, &buffer, ManagedCallbacks.AfterUpdateDynamicsFlags);
+    AgentPhysicsStepHook::Create(Config, NativeDLLAddress, &buffer, ManagedCallbacks.OnPreAgentPhysicsStep, ManagedCallbacks.OnPostAgentPhysicsStep);
     // Doubtful usefulness. Don't hook for now
     //AnimGetEnitialQuatHook::Create(Config, NativeDLLAddress, &buffer, ManagedCallbacks.AnimGetEntitialQuat);
     // Doesn't work. Don't hook it for now
@@ -56,6 +57,12 @@ extern "C" __declspec(dllexport)
 void NH_FillCallbacks(MethodCallbackAddressStruct sigStruct)
 {
     ManagedCallbacks = sigStruct;
+}
+
+extern "C" __declspec(dllexport)
+void NH_SetAiChangedIntentFilter(uint32_t mask)
+{
+    AiTickHook::SetChangedIntentFilterMask(mask);
 }
 
 #if _DEBUG

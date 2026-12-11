@@ -71,11 +71,17 @@ namespace NativeHook
         /// <summary>
         /// Agent.EventControlFlag;
         /// </summary>
-        internal const int event_control_flags = 0x498;
+        internal const int event_control_flags = 0x49c;
         /// <summary>
         /// Agent.MovementControlFlag;
         /// </summary>
-        internal const int movement_control_flags = 0x49c;
+        internal const int movement_control_flags = 0x4a0;
+        internal const int movement_input_x = 0x4a4;
+        internal const int movement_input_y = 0x4a8;
+        internal const int rider_agent_index = 0x558;
+        internal const int mount_agent_index = 0x55c;
+        internal const int agent_type = 0x560;
+        internal const int controller_flag = 0x91c;
 #if Editor
         internal const int rotation_frame = 0x510 + 0x10; //There's 0x10 between versions 1.3.9 and 1.3.15
         /// <summary>

@@ -9,6 +9,8 @@
 	<ModuleId>$(AssemblyName)</ModuleId>
 	<ModuleName>$(AssemblyName)</ModuleName>
 	<GameFolder>$(BANNERLORD_GAME_DIR)</GameFolder>
+	<GameFolder Condition="!Exists($(GameFolder)) AND $(OS) == 'Windows_NT'">$(registry:HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Steam App 261550@InstallLocation)</GameFolder>
+	<GameFolder Condition="!Exists($(GameFolder)) AND $(OS) == 'Windows_NT'">C:\Program Files (x86)\Steam\steamapps\common\Mount &amp; Blade II Bannerlord</GameFolder>
 	<AllowUnsafeBlocks>True</AllowUnsafeBlocks>
 	<AssemblyName>$(MSBuildProjectName)</AssemblyName>
 	<Configurations>Debug;Release;DebugEditor;ReleaseEditor</Configurations>
@@ -94,7 +96,30 @@
     <DefineConstants>Editor;_RGL_KEEP_ASSERTS$(DefineConstants)</DefineConstants>
   </PropertyGroup>
 	
-  <ItemGroup>
+  <ItemGroup Condition="'$(BuildForWindows)' == 'true'">
+    <Reference Include="$(GameFolder)\bin\Win64_Shipping_Client\TaleWorlds.*.dll" Exclude="$(GameFolder)\bin\Win64_Shipping_Client\TaleWorlds.Native.dll">
+      <HintPath>%(Identity)</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="$(GameFolder)\Modules\Native\bin\Win64_Shipping_Client\*.dll">
+      <HintPath>%(Identity)</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="$(GameFolder)\Modules\SandBox\bin\Win64_Shipping_Client\*.dll">
+      <HintPath>%(Identity)</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="$(GameFolder)\Modules\SandBoxCore\bin\Win64_Shipping_Client\*.dll">
+      <HintPath>%(Identity)</HintPath>
+      <Private>False</Private>
+    </Reference>
+    <Reference Include="$(GameFolder)\Modules\StoryMode\bin\Win64_Shipping_Client\*.dll">
+      <HintPath>%(Identity)</HintPath>
+      <Private>False</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(BuildForWindowsEditor)' == 'true'">
     <Reference Include="$(GameFolder)\bin\Win64_Shipping_wEditor\TaleWorlds.*.dll" Exclude="$(GameFolder)\bin\Win64_Shipping_wEditor\TaleWorlds.Native.dll">
       <HintPath>%(Identity)</HintPath>
       <Private>False</Private>

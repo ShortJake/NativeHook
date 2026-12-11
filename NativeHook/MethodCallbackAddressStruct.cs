@@ -16,5 +16,10 @@ namespace NativeHook
         public IntPtr OnAnimTreeTick;
         public IntPtr AnimGetEntitialQuat;
         public IntPtr AnimSysGetBlendedAnimStruct;
+        public IntPtr OnPreAiTick;
+        public IntPtr OnPreAgentTick;
+        public IntPtr OnAiChangedIntent;
+        public IntPtr OnPreAgentPhysicsStep;
+        public IntPtr OnPostAgentPhysicsStep;
     }
 }
