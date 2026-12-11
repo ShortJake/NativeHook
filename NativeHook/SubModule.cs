@@ -29,8 +29,10 @@ namespace NativeHook
         [DllImport("NativeHookUnmanaged.dll")]
         private static extern void NH_Initialize(IntPtr nativeDllAddress, IntPtr nativeDllSize, NativeHookConfiguration configs);
         [DllImport("NativeHookUnmanaged.dll")]
-
         private static extern void NH_FillCallbacks(MethodCallbackAddressStruct sigHolder);
+        [DllImport("NativeHookUnmanaged.dll")]
+        private static extern void NH_SetAiChangedIntentFilter(uint mask);
+        private static bool _nativeCallbacksInitialized;
         //private static extern void NH_FillCallbacks(IntPtr postAiTick, IntPtr postAgentTick, IntPtr afterUpdateDynamicsFlags, IntPtr onAnimTreeTick);
         [DllImport("NativeHookUnmanaged.dll")]
         private static extern void NH_Cleanup();
@@ -45,6 +47,7 @@ namespace NativeHook
         public override void OnInitialState()
         {
             if (_initialized) return;
+            TaleWorlds.Library.Debug.Print($"[NativeHook] OnInitialState: Config={Config}, NativeDLLAddr=0x{NativeDLLAddr.ToInt64():X}, Size={NativeDLLSize}");
             FillNativeCallbacks();
             NH_Initialize(NativeDLLAddr, new IntPtr(NativeDLLSize), Config);
             var bufferSize = new UIntPtr(Convert.ToUInt64(NativeDLLSize));
@@ -114,10 +117,20 @@ namespace NativeHook
         {
             var onPostAiTick = new Callback_OnPostAiTickDelegate(Callback_OnPostAiTick);
             CallbackDelegates.Add(onPostAiTick);
+            var onPreAiTick = new Callback_OnPreAiTickDelegate(Callback_OnPreAiTick);
+            CallbackDelegates.Add(onPreAiTick);
+            var onAiChangedIntent = new Callback_OnAiChangedIntentDelegate(Callback_OnAiChangedIntent);
+            CallbackDelegates.Add(onAiChangedIntent);
             var onPostAgentTick = new Callback_OnPostAgentTickDelegate(Callback_OnPostAgentTick);
             CallbackDelegates.Add(onPostAgentTick);
+            var onPreAgentTick = new Callback_OnPreAgentTickDelegate(Callback_OnPreAgentTick);
+            CallbackDelegates.Add(onPreAgentTick);
             var afterUpdateDynamicsFlags = new Callback_AfterUpdateDynamicsFlagsDelegate(Callback_AfterUpdateDynamicsFlags);
             CallbackDelegates.Add(afterUpdateDynamicsFlags);
+            var onPreAgentPhysicsStep = new Callback_OnPreAgentPhysicsStepDelegate(Callback_OnPreAgentPhysicsStep);
+            CallbackDelegates.Add(onPreAgentPhysicsStep);
+            var onPostAgentPhysicsStep = new Callback_OnPostAgentPhysicsStepDelegate(Callback_OnPostAgentPhysicsStep);
+            CallbackDelegates.Add(onPostAgentPhysicsStep);
             var onAnimTreeTick = new Callback_OnAnimTreeTickDelegate(Callback_OnAnimTreeTick);
             CallbackDelegates.Add(onAnimTreeTick);
             var animGetEntitialQuat = new Callback_AnimGetEntitialQuatDelegate(Callback_AnimGetEntitialQuat);
@@ -131,9 +144,16 @@ namespace NativeHook
                 AfterUpdateDynamicsFlags = Marshal.GetFunctionPointerForDelegate(afterUpdateDynamicsFlags),
                 OnAnimTreeTick = Marshal.GetFunctionPointerForDelegate(onAnimTreeTick),
                 AnimGetEntitialQuat = Marshal.GetFunctionPointerForDelegate(animGetEntitialQuat),
-                AnimSysGetBlendedAnimStruct = Marshal.GetFunctionPointerForDelegate(animSysGetBlendedAnimStruct)
+                AnimSysGetBlendedAnimStruct = Marshal.GetFunctionPointerForDelegate(animSysGetBlendedAnimStruct),
+                OnPreAiTick = Marshal.GetFunctionPointerForDelegate(onPreAiTick),
+                OnPreAgentTick = Marshal.GetFunctionPointerForDelegate(onPreAgentTick),
+                OnAiChangedIntent = Marshal.GetFunctionPointerForDelegate(onAiChangedIntent),
+                OnPreAgentPhysicsStep = Marshal.GetFunctionPointerForDelegate(onPreAgentPhysicsStep),
+                OnPostAgentPhysicsStep = Marshal.GetFunctionPointerForDelegate(onPostAgentPhysicsStep)
             };
             NH_FillCallbacks(sigHolder);
+            _nativeCallbacksInitialized = true;
+            PushAiChangedIntentFilterToNative();
 #if DEBUG
 
             var debugMethod = new Callback_DebugMethodDelegate(Callback_DebugMethod);
@@ -145,21 +165,235 @@ namespace NativeHook
         public static IntPtr UnkownBoneMatrixFrameBuffer;
 
         #region AI Tick
+        public delegate void OnPreAiTickDelegate(Agent agent, float dt, ref bool skipOriginal);
+        public static event OnPreAiTickDelegate OnPreAiTick;
+
+        [return: MarshalAs(UnmanagedType.I1)]
+        private delegate bool Callback_OnPreAiTickDelegate(int agentObjIndex, float dt);
+        static private bool Callback_OnPreAiTick(int agentObjIndex, float dt)
+        {
+            var ev = OnPreAiTick;
+            if (Mission.Current == null || ev == null) return true;
+            var agentObj = GetManagedObjWithId.Invoke(null, new object[] { agentObjIndex }) as Agent;
+            if (agentObj == null) return true;
+            bool skipOriginal = false;
+            ev(agentObj, dt, ref skipOriginal);
+            return !skipOriginal;
+        }
+
         public delegate void OnPostAiTickDelegate(Agent agent, float dt);
         public static event OnPostAiTickDelegate OnPostAiTick;
 
         private delegate void Callback_OnPostAiTickDelegate(int agentObjIndex, float dt);
+        private static bool _loggedFirstPostAiTick;
         static private void Callback_OnPostAiTick(int agentObjIndex, float dt)
         {
-            var agentObj = GetManagedObjWithId.Invoke(null, new object[] { agentObjIndex }) as Agent;
-            // Copying event to a local variable prevents a race condition when another thread unsubscribes from event
             var ev = OnPostAiTick;
-            if (Mission.Current == null || agentObj == null || ev == null) return;
+            if (Mission.Current == null || ev == null) return;
+            var agentObj = GetManagedObjWithId.Invoke(null, new object[] { agentObjIndex }) as Agent;
+            if (!_loggedFirstPostAiTick)
+            {
+                _loggedFirstPostAiTick = true;
+                TaleWorlds.Library.Debug.Print($"[NativeHook] First Callback_OnPostAiTick: objId={agentObjIndex}, agentObj={(agentObj != null ? agentObj.Name : "NULL")}, subscribers=True");
+            }
+            if (agentObj == null) return;
             ev(agentObj, dt);
+        }
+
+        [Flags]
+        public enum AiIntentChangeType : uint
+        {
+            None = 0,
+            EventFlags = 1 << 0,
+            Movement = 1 << 1,
+            Attack = 1 << 2,
+            Defend = 1 << 3,
+            OtherMove = 1 << 4,
+            AiState = 1 << 5,
+            Target = 1 << 6,
+            AttackStarted = 1 << 7,
+            DefendStarted = 1 << 8,
+            All = EventFlags | Movement | Attack | Defend | OtherMove | AiState | Target | AttackStarted | DefendStarted
+        }
+
+        public delegate void OnAiChangedIntentDelegate(
+            Agent agent,
+            AiIntentChangeType changeType,
+            Agent.EventControlFlag oldEventFlags,
+            Agent.EventControlFlag newEventFlags,
+            Agent.MovementControlFlag oldMovementFlags,
+            Agent.MovementControlFlag newMovementFlags,
+            int oldAiState,
+            int newAiState,
+            int oldTargetAgentIndex,
+            int newTargetAgentIndex,
+            float dt);
+
+        private struct IntentSubscription
+        {
+            public AiIntentChangeType Filter;
+            public OnAiChangedIntentDelegate Handler;
+        }
+
+        private static readonly object _intentSubLock = new object();
+        private static volatile IntentSubscription[] _intentSubscriptions = Array.Empty<IntentSubscription>();
+        private static uint _currentIntentFilterMask;
+
+        public static event OnAiChangedIntentDelegate OnAiChangedIntent
+        {
+            add => SubscribeAiChangedIntent(AiIntentChangeType.All, value);
+            remove => UnsubscribeAiChangedIntent(AiIntentChangeType.All, value);
+        }
+
+        public static void SubscribeAiChangedIntent(AiIntentChangeType filter, OnAiChangedIntentDelegate handler)
+        {
+            if (handler == null || filter == AiIntentChangeType.None) return;
+            lock (_intentSubLock)
+            {
+                var current = _intentSubscriptions;
+                var next = new IntentSubscription[current.Length + 1];
+                Array.Copy(current, next, current.Length);
+                next[current.Length] = new IntentSubscription { Filter = filter, Handler = handler };
+                _intentSubscriptions = next;
+                RecomputeIntentFilterLocked();
+            }
+        }
+
+        public static void UnsubscribeAiChangedIntent(AiIntentChangeType filter, OnAiChangedIntentDelegate handler)
+        {
+            if (handler == null) return;
+            lock (_intentSubLock)
+            {
+                var current = _intentSubscriptions;
+                int removeIdx = -1;
+                for (int i = current.Length - 1; i >= 0; i--)
+                {
+                    if (current[i].Handler == handler && current[i].Filter == filter)
+                    {
+                        removeIdx = i;
+                        break;
+                    }
+                }
+                if (removeIdx < 0) return;
+
+                var next = new IntentSubscription[current.Length - 1];
+                if (removeIdx > 0) Array.Copy(current, 0, next, 0, removeIdx);
+                if (removeIdx < current.Length - 1) Array.Copy(current, removeIdx + 1, next, removeIdx, current.Length - removeIdx - 1);
+                _intentSubscriptions = next;
+                RecomputeIntentFilterLocked();
+            }
+        }
+
+        public static void UnsubscribeAiChangedIntent(OnAiChangedIntentDelegate handler)
+        {
+            if (handler == null) return;
+            lock (_intentSubLock)
+            {
+                var current = _intentSubscriptions;
+                var list = new List<IntentSubscription>(current.Length);
+                for (int i = 0; i < current.Length; i++)
+                {
+                    if (current[i].Handler != handler)
+                        list.Add(current[i]);
+                }
+                if (list.Count == current.Length) return;
+                _intentSubscriptions = list.ToArray();
+                RecomputeIntentFilterLocked();
+            }
+        }
+
+        private static void RecomputeIntentFilterLocked()
+        {
+            uint mask = 0;
+            var subs = _intentSubscriptions;
+            for (int i = 0; i < subs.Length; i++)
+            {
+                mask |= (uint)subs[i].Filter;
+            }
+            _currentIntentFilterMask = mask;
+            PushAiChangedIntentFilterToNative();
+        }
+
+        private static void PushAiChangedIntentFilterToNative()
+        {
+            if (_nativeCallbacksInitialized)
+            {
+                NH_SetAiChangedIntentFilter(_currentIntentFilterMask);
+            }
+        }
+
+        private delegate void Callback_OnAiChangedIntentDelegate(
+            int agentObjIndex,
+            uint changeType,
+            uint oldEventFlags,
+            uint newEventFlags,
+            uint oldMovementFlags,
+            uint newMovementFlags,
+            int oldAiState,
+            int newAiState,
+            int oldTargetAgentIndex,
+            int newTargetAgentIndex,
+            float dt);
+        static private void Callback_OnAiChangedIntent(
+            int agentObjIndex,
+            uint changeType,
+            uint oldEventFlags,
+            uint newEventFlags,
+            uint oldMovementFlags,
+            uint newMovementFlags,
+            int oldAiState,
+            int newAiState,
+            int oldTargetAgentIndex,
+            int newTargetAgentIndex,
+            float dt)
+        {
+            var subs = _intentSubscriptions;
+            if (Mission.Current == null || subs.Length == 0) return;
+            var agentObj = GetManagedObjWithId.Invoke(null, new object[] { agentObjIndex }) as Agent;
+            if (agentObj == null) return;
+            var changeFlags = (AiIntentChangeType)changeType;
+            var oldEv = (Agent.EventControlFlag)oldEventFlags;
+            var newEv = (Agent.EventControlFlag)newEventFlags;
+            var oldMove = (Agent.MovementControlFlag)oldMovementFlags;
+            var newMove = (Agent.MovementControlFlag)newMovementFlags;
+            for (int i = 0; i < subs.Length; i++)
+            {
+                if ((changeFlags & subs[i].Filter) != 0)
+                {
+                    subs[i].Handler(
+                        agentObj,
+                        changeFlags,
+                        oldEv,
+                        newEv,
+                        oldMove,
+                        newMove,
+                        oldAiState,
+                        newAiState,
+                        oldTargetAgentIndex,
+                        newTargetAgentIndex,
+                        dt);
+                }
+            }
         }
         #endregion
 
         #region Agent Tick
+        public delegate void OnPreAgentTickDelegate(Agent agent, float dt, ref bool skipOriginal);
+        public static event OnPreAgentTickDelegate OnPreAgentTick;
+
+        [return: MarshalAs(UnmanagedType.I1)]
+        private delegate bool Callback_OnPreAgentTickDelegate(int agentObjIndex, float dt);
+        static private bool Callback_OnPreAgentTick(int agentObjIndex, float dt)
+        {
+            var ev = OnPreAgentTick;
+            if (Mission.Current == null || ev == null) return true;
+            var agentObj = GetManagedObjWithId.Invoke(null, new object[] { agentObjIndex }) as Agent;
+            if (agentObj == null) return true;
+            bool skipOriginal = false;
+            ev(agentObj, dt, ref skipOriginal);
+            return !skipOriginal;
+        }
+
         public delegate void OnPostAgentTickDelegate(Agent agent, float dt);
         public static event OnPostAgentTickDelegate OnPostAgentTick;
         private delegate void Callback_OnPostAgentTickDelegate(int agentObjIndex, float dt);
@@ -194,6 +428,43 @@ namespace NativeHook
                 if (agent == null) return;
                 ev(agent, dt, oldFlags, newFlags);
             }
+        }
+        #endregion
+
+        #region Agent Physics Step
+        private static bool _loggedFirstPhysicsStep;
+        public delegate void OnPreAgentPhysicsStepDelegate(Agent agent, float dt, AgentPhysicsRecord record, ref bool skipOriginal);
+        public static event OnPreAgentPhysicsStepDelegate OnPreAgentPhysicsStep;
+
+        [return: MarshalAs(UnmanagedType.I1)]
+        private delegate bool Callback_OnPreAgentPhysicsStepDelegate(int agentIndex, float dt, IntPtr dynamicsSystemPtr, IntPtr agentRecordPtr);
+        static private bool Callback_OnPreAgentPhysicsStep(int agentIndex, float dt, IntPtr dynamicsSystemPtr, IntPtr agentRecordPtr)
+        {
+            var ev = OnPreAgentPhysicsStep;
+            if (Mission.Current == null || ev == null) return true;
+            var agent = Mission.Current.FindAgentWithIndex(agentIndex);
+            if (!_loggedFirstPhysicsStep)
+            {
+                _loggedFirstPhysicsStep = true;
+                TaleWorlds.Library.Debug.Print($"[NativeHook] First Callback_OnPreAgentPhysicsStep: agentIndex={agentIndex}, agent={(agent != null ? agent.Name : "NULL")}");
+            }
+            if (agent == null) return true;
+            bool skipOriginal = false;
+            ev(agent, dt, new AgentPhysicsRecord(agentRecordPtr), ref skipOriginal);
+            return !skipOriginal;
+        }
+
+        public delegate void OnPostAgentPhysicsStepDelegate(Agent agent, float dt, AgentPhysicsRecord record);
+        public static event OnPostAgentPhysicsStepDelegate OnPostAgentPhysicsStep;
+
+        private delegate void Callback_OnPostAgentPhysicsStepDelegate(int agentIndex, float dt, IntPtr dynamicsSystemPtr, IntPtr agentRecordPtr);
+        static private void Callback_OnPostAgentPhysicsStep(int agentIndex, float dt, IntPtr dynamicsSystemPtr, IntPtr agentRecordPtr)
+        {
+            var ev = OnPostAgentPhysicsStep;
+            if (Mission.Current == null || ev == null) return;
+            var agent = Mission.Current.FindAgentWithIndex(agentIndex);
+            if (agent == null) return;
+            ev(agent, dt, new AgentPhysicsRecord(agentRecordPtr));
         }
         #endregion
 

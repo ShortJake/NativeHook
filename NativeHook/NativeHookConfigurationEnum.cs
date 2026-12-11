@@ -17,6 +17,7 @@ namespace NativeHook
         [Obsolete]
         AnimGetEntitialQuat = 16,
         AnimSysGetBlendedAnimStruct = 32,
+        AgentPhysicsStep = 64,
         All = ulong.MaxValue
     }
 }
